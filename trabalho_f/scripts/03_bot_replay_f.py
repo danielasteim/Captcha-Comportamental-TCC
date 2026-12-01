@@ -1,37 +1,3 @@
-"""
-03_bot_replay_f.py
-
-Bot de replay (seção 3.2.3): executa trajetórias sintéticas na MESMA
-interface de coleta dos humanos (data_collection.py), movendo o cursor real
-com pyautogui, para que humanos e bots passem pelo mesmo mecanismo de captura.
-
-A cada sessão:
-  1. a interface abre o painel em posição aleatória (igual à coleta humana);
-  2. P0 = posição atual do cursor (o clique da sessão anterior, como nos
-     humanos); Pc = centro do alvo + deslocamento de clique sorteado entre
-     os humanos;
-  3. M, a e b são sorteados de params_humanos.json e a trajetória é gerada
-     pela família (forma, perfil) da vez (gerador_f.py);
-  4. os pontos são executados com intervalo fixo e clique imediato (T0) ou
-     com Δt e pausa antes do clique sorteados das distribuições humanas (T1),
-     e o clique é feito no último ponto;
-  5. a interface salva o JSON no formato humano, com os campos extras
-     shape, vp, timing e bot_params.
-
-As sessões são executadas em ordem aleatória (semente fixa) entre famílias e
-níveis, para que nenhuma condição fique concentrada num trecho da execução.
-Se for interrompido, retoma de onde parou (conta o que já está salvo).
-
-No Windows, o cursor é movido por SendInput (ver mover_cursor); no Linux,
-requer sessão gráfica X11 (pyautogui não move o cursor no Wayland).
-A resolução da tela deve ser a mesma da coleta humana (1366x768, escala 100%).
-Esc encerra; mover o mouse para um canto da tela também (failsafe do pyautogui).
-
-Uso:
-    python trabalho_f/scripts/03_bot_replay_f.py --teste          # 2 sessões por célula
-    python trabalho_f/scripts/03_bot_replay_f.py                  # coleta completa
-"""
-
 import argparse
 import csv
 import ctypes
@@ -49,15 +15,11 @@ import pyautogui
 from common_f import RAIZ, FAMILIAS_FORMA, FAMILIAS_PERFIL, caminho, carregar_config, setor_direcao
 from gerador_f import AmostradorParametros, trajetoria
 
-from data_collection import Captcha  # noqa: E402  (RAIZ já está no sys.path via common_f)
+from data_collection import Captcha
 
-pyautogui.PAUSE = 0  # sem a pausa padrão de 0,1 s depois de cada comando
+pyautogui.PAUSE = 0
 
 
-# No Windows, pyautogui.moveTo usa SetCursorPos, e o sistema agrupa esses
-# movimentos na taxa de atualização da tela (~60 Hz, Δt ≈ 16,7 ms), perdendo
-# a maior parte dos pontos planejados. SendInput injeta o movimento na fila de
-# entrada como um mouse físico, e cada ponto chega à interface no horário planejado.
 if sys.platform == "win32":
     from ctypes import wintypes
 
@@ -72,12 +34,11 @@ if sys.platform == "win32":
         _anonymous_ = ("u",)
         _fields_ = [("type", wintypes.DWORD), ("u", _UniaoEntrada)]
 
-    _MOVE_ABSOLUTO = 0x0001 | 0x8000  # MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE
+    _MOVE_ABSOLUTO = 0x0001 | 0x8000
 
     def mover_cursor(x, y):
-        """Move o cursor para (x, y) da tela via SendInput (coordenadas normalizadas 0..65535)."""
         largura, altura = pyautogui.size()
-        entrada = _Entrada(type=0)  # INPUT_MOUSE
+        entrada = _Entrada(type=0)
         entrada.mi = _EntradaMouse(round(x * 65535 / (largura - 1)), round(y * 65535 / (altura - 1)),
                                    0, _MOVE_ABSOLUTO, 0, 0)
         ctypes.windll.user32.SendInput(1, ctypes.byref(entrada), ctypes.sizeof(_Entrada))
@@ -87,7 +48,6 @@ else:
 
 
 def _esperar_ate(instante):
-    """Dorme até `instante` (perf_counter) com precisão de ~0,1 ms."""
     restante = instante - time.perf_counter()
     if restante > 0.002:
         time.sleep(restante - 0.0015)
@@ -96,7 +56,6 @@ def _esperar_ate(instante):
 
 
 def executar_trajetoria(pontos_tela, intervalos_s, pausa_s=0.0):
-    """Move o cursor ponto a ponto no horário planejado, espera pausa_s parado e clica no último ponto."""
     instante = time.perf_counter()
     mover_cursor(*pontos_tela[0])
     for ponto, dt in zip(pontos_tela[1:], intervalos_s):
@@ -109,7 +68,6 @@ def executar_trajetoria(pontos_tela, intervalos_s, pausa_s=0.0):
 
 class BotReplay(Captcha):
     def __init__(self, root, plano, params, config, pasta_sessoes, pasta_trajetorias):
-        # atributos usados por setup_ui, que o Captcha.__init__ já chama
         self.plano = deque(plano)
         self.params = params
         self.config = config
@@ -118,13 +76,12 @@ class BotReplay(Captcha):
         self.quantis_dt = np.asarray(params["dt"]["quantis_s_min_1ms"])
         self.quantis_pausa = np.asarray(params["pausa_clique"]["quantis_s"])
         self.pasta_trajetorias = pasta_trajetorias
-        self.registro = []      # uma linha por sessão salva
+        self.registro = []
         self.falhas = 0
         self.atual = None
         self.numero_trajetoria = len(list(pasta_trajetorias.glob("*.txt")))
         super().__init__(root, usuario="BOT", pasta_saida=str(pasta_sessoes))
 
-    # --- integração com a interface ------------------------------------
     def setup_ui(self):
         super().setup_ui()
         if not self.plano:
@@ -143,7 +100,6 @@ class BotReplay(Captcha):
         if len(self.registro) % 25 == 0:
             print(f"  {len(self.registro)} sessões salvas, {len(self.plano)} restantes")
 
-    # --- uma sessão de bot -----------------------------------------------
     def _sortear_intervalos(self, rng, n):
         if self.atual[2] == "T0":
             return np.full(n, self.replay["dt_T0_ms"] / 1000.0)
@@ -151,7 +107,6 @@ class BotReplay(Captcha):
         return np.interp(u, np.linspace(0, 1, len(self.quantis_dt)), self.quantis_dt)
 
     def _sortear_pausa(self, rng):
-        """T0: clica logo após o último ponto; T1: pausa sorteada da distribuição humana."""
         if self.atual[2] == "T0":
             return 0.0
         q = self.quantis_pausa
@@ -164,7 +119,6 @@ class BotReplay(Captcha):
         origem = np.array([self.root.winfo_rootx(), self.root.winfo_rooty()], dtype=float)
         alvo = self.session_data["target"]
 
-        # Pc: centro do alvo + deslocamento humano, mantido dentro do quadrado
         desloc = self.amostrador.deslocamento_clique(rng)
         pc = np.array([alvo["center_x"], alvo["center_y"]]) + desloc
         pc[0] = np.clip(pc[0], alvo["x"] + 1, alvo["x"] + alvo["width"] - 2)
@@ -182,7 +136,6 @@ class BotReplay(Captcha):
         self.session_data["shape"] = forma
         self.session_data["vp"] = perfil
         self.session_data["timing"] = nivel
-        # lido por 05_avaliar_f.py para a detecção por família x nível
         self.session_data["bot_familia"] = f"shape={forma}_vp={perfil}_{nivel}"
         self.session_data["bot_params"] = {
             "M": int(M), "a": float(a), "b": float(b), "L": L, "semente": list(semente),
@@ -212,7 +165,6 @@ class BotReplay(Captcha):
 
 
 def montar_plano(config, n_por_celula, pasta_sessoes):
-    """Lista (forma, perfil, nível, semente) do que falta executar, em ordem aleatória."""
     feitas = Counter()
     for arquivo in pasta_sessoes.glob("*.json"):
         with open(arquivo, encoding="utf-8") as f:

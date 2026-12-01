@@ -1,71 +1,3 @@
-"""
-05_avaliar_f.py
-
-Avalia o SVM de Uma Classe e a Floresta de Isolação em validação cruzada de k
-partições sobre as sessões humanas (seção "Avaliação dos modelos" da
-Metodologia). Roda depois do 02_treinar_f.py (cache de características
-humanas) e do 03_bot_replay_f.py (sessões de bots).
-
-Convenção: bot = classe positiva (anômala); humano = classe negativa (normal).
-  VP = bot rejeitado      FN = bot aceito
-  FP = humano rejeitado   VN = humano aceito
-
-Em cada partição, os dois modelos (mesmo Pipeline do treino, modelos_f.py)
-são ajustados só com os humanos de treino. O limiar de decisão é calibrado
-para rejeitar config["fpr_alvo"] dos humanos de TREINO (mesmo ponto de
-operação nos dois). O teste de cada partição reúne os humanos de teste e
-TODAS as sessões de bots (que nunca entram no treino).
-
-Análises:
-  0. comparação entre os níveis de tempo T0 e T1 (métricas e curva ROC);
-  1. desempenho por modelo (média e desvio-padrão entre partições):
-       no ponto de operação: VP, FN, FP, VN, TPR (deteccao), FPR, precisão, F1, F2
-       sem limiar: AUC-ROC e curva ROC média (média vertical entre partições)
-       custo: tempo de treino, tempo de inferência por sessão, tamanho do
-              modelo serializado e sua complexidade (vetores de suporte / nós)
-  2. por família de bots: TPR e AUC (bots da família x humanos de teste), e os
-     mesmos valores agrupados por forma e por perfil;
-  3. variação da quantidade de bots: reamostra os bots do teste para várias
-     prevalências (config["variacao_bots"]) e recalcula as métricas;
-  4. ablação: retira uma característica (e um grupo) por vez e refaz o k-fold;
-     compara AUC e TPR (geral e por família) com o conjunto completo.
-As análises 1 a 4 usam só os bots do nível principal.
-
-Níveis de tempo: os bots T0 e T1 são comparados UMA vez (análise 0), com os
-mesmos modelos e os mesmos humanos de teste; como os dois níveis têm a mesma
-quantidade de bots, a prevalência é igual e todas as métricas são comparáveis.
-Todas as demais análises usam só os bots do nível config["nivel_principal"]
-(T1), que é o conjunto de teste do trabalho.
-
-Contagens: FP e VN podem ser somados nas partições (cada humano é testado uma
-vez); VP e FN não, porque os mesmos bots são avaliados nas k partições.
-
-As sessões de bots são lidas de config['caminhos']['bots_sessoes'] (mesmo
-formato JSON do coletor). A família de cada bot vem do campo "bot_familia" da
-sessão ou, se ausente, do padrão "shape=A_vp=B" no nome do arquivo.
-
-Saídas em trabalho_f/resultados/tabelas/:
-  caracteristicas_humanos.csv   (cache; gerado aqui se o 02 ainda não rodou)
-  caracteristicas_bots.csv      (cache; use --recalcular para refazer)
-  avaliacao_particoes.csv       uma linha por modelo x partição
-  resumo_modelos.csv            média ± desvio por modelo
-  deteccao_familias.csv         TPR e AUC por modelo x família (se houver bots)
-  deteccao_fatores.csv          TPR e AUC por modelo x forma e x perfil
-  comparacao_niveis_particoes.csv  métricas por modelo x partição x nível (T0, T1)
-  comparacao_niveis.csv         média ± desvio por modelo x nível
-  curva_roc_niveis.csv          curva ROC média por modelo x nível (T0, T1)
-  curva_roc.csv                 TPR médio ± desvio por modelo numa grade de FPR (nível principal)
-  variacao_bots.csv             métricas por modelo x prevalência de bots (nível principal)
-  ablacao.csv                   variação de AUC, TPR e FPR ao retirar cada característica/grupo
-  ablacao_familias.csv          variação do TPR por família em cada caso da ablação
-
-Uso:
-    python trabalho_f/scripts/05_avaliar_f.py
-    python trabalho_f/scripts/05_avaliar_f.py --recalcular
-    python trabalho_f/scripts/05_avaliar_f.py --sem-ablacao
-    python trabalho_f/scripts/05_avaliar_f.py --bots caminho/das/sessoes_de_bots
-"""
-
 import argparse
 import pickle
 import re
@@ -84,29 +16,24 @@ from modelos_f import MODELOS, calibrar_limiar, extrair_com_cache, montar_modelo
 GRADE_FPR = np.linspace(0.0, 1.0, 101)
 
 
-# ----------------------------------------------------------------------
-# Métricas
-# ----------------------------------------------------------------------
 def _razao(numerador: float, denominador: float) -> float:
     return float(numerador / denominador) if denominador else float("nan")
 
 
 def f_beta(precisao: float, revocacao: float, beta: float) -> float:
-    """F_beta = (1 + beta²)·P·R / (beta²·P + R) (Manning, Raghavan e Schütze, 2008)."""
     if np.isnan(precisao) or np.isnan(revocacao):
         return float("nan")
     return _razao((1 + beta ** 2) * precisao * revocacao, beta ** 2 * precisao + revocacao)
 
 
 def metricas_ponto_operacao(humano_rejeitado: np.ndarray, bot_rejeitado: np.ndarray) -> dict:
-    """Métricas da matriz de confusão, com bot como classe positiva."""
     vp, fn = int(bot_rejeitado.sum()), int((~bot_rejeitado).sum())
     fp, vn = int(humano_rejeitado.sum()), int((~humano_rejeitado).sum())
     revocacao = _razao(vp, vp + fn)
     precisao = _razao(vp, vp + fp)
     return {
         "vp": vp, "fn": fn, "fp": fp, "vn": vn,
-        "deteccao": revocacao,                       # revocação (TPR)
+        "deteccao": revocacao,
         "precisao": precisao,
         "f1": f_beta(precisao, revocacao, 1.0),
         "f2": f_beta(precisao, revocacao, 2.0),
@@ -114,21 +41,11 @@ def metricas_ponto_operacao(humano_rejeitado: np.ndarray, bot_rejeitado: np.ndar
 
 
 def auc_roc(fh: np.ndarray, fb: np.ndarray) -> float:
-    """
-    AUC entre humanos de teste e bots. decision_function é maior para amostras
-    normais; o sinal é invertido para que maior signifique mais anômalo.
-    """
     rotulos = np.r_[np.zeros(len(fh)), np.ones(len(fb))]
     return float(roc_auc_score(rotulos, -np.r_[fh, fb]))
 
 
 def memoria_modelo(modelo) -> dict:
-    """
-    Tamanho do Pipeline ajustado quando serializado (o que precisa ficar em
-    memória ou em disco para classificar) e o que determina esse tamanho:
-    vetores de suporte (SVM) ou nós das árvores (Floresta). Não mede o pico
-    de memória durante o treino.
-    """
     estimador = modelo[-1]
     return {
         "tamanho_modelo_kb": len(pickle.dumps(modelo)) / 1024.0,
@@ -138,16 +55,7 @@ def memoria_modelo(modelo) -> dict:
     }
 
 
-# ----------------------------------------------------------------------
-# Avaliação em k partições
-# ----------------------------------------------------------------------
 def avaliar(H: pd.DataFrame, B: pd.DataFrame, config: dict, colunas=None, guardar_escores=False):
-    """
-    Devolve (linhas por modelo x partição, escores) para um subconjunto de
-    colunas. `escores` é uma lista por partição de
-    {modelo: {"limiar", "fh", "fb", "indices_humanos"}}; serve à curva ROC
-    e à variação da quantidade de bots.
-    """
     kf = KFold(config["k_folds"], shuffle=True, random_state=config["semente"])
     linhas, escores = [], []
     XB = B[COLUNAS_EXTRAIDAS] if B is not None and len(B) else None
@@ -183,7 +91,6 @@ def avaliar(H: pd.DataFrame, B: pd.DataFrame, config: dict, colunas=None, guarda
                 linha["auc"] = auc_roc(fh, fb)
                 for familia, idx in B.groupby("familia").indices.items():
                     linha[f"det:{familia}"] = float(np.mean(bot_rejeitado[idx]))
-                    # AUC da família: só os bots dela contra todos os humanos de teste
                     linha[f"auc:{familia}"] = auc_roc(fh, fb[idx])
             linhas.append(linha)
             escores_particao[nome] = {"limiar": limiar, "fh": fh, "fb": fb, "indices_humanos": te}
@@ -200,10 +107,6 @@ def resumir(df: pd.DataFrame) -> pd.DataFrame:
 
 
 def curva_roc_media(escores, cenarios: dict) -> pd.DataFrame:
-    """
-    Média vertical das curvas ROC das partições (Fawcett, 2006, seção 8.1),
-    por cenário: o TPR de cada partição é interpolado numa grade fixa de FPR.
-    """
     linhas = []
     for cenario, idx in cenarios.items():
         for nome in MODELOS:
@@ -219,14 +122,10 @@ def curva_roc_media(escores, cenarios: dict) -> pd.DataFrame:
     return pd.DataFrame(linhas)
 
 
-# ----------------------------------------------------------------------
-# Detecção por família de bots
-# ----------------------------------------------------------------------
 PADRAO_FAMILIA = re.compile(r"shape=(\d+)_vp=(\d+)(?:_(T\d+))?")
 
 
 def fatores_da_familia(familia: str) -> dict:
-    """'shape=1_vp=2_T1' -> forma, perfil e nível de tempo (rótulos de common_f)."""
     m = PADRAO_FAMILIA.fullmatch(familia)
     if not m:
         return {"forma": familia, "perfil": "", "nivel": ""}
@@ -235,7 +134,6 @@ def fatores_da_familia(familia: str) -> dict:
 
 
 def deteccao_por_familia(particoes: pd.DataFrame) -> pd.DataFrame:
-    """TPR e AUC de cada família: média e desvio entre partições, por modelo (formato longo)."""
     familias = [c[4:] for c in particoes.columns if c.startswith("det:")]
     linhas = []
     for familia in familias:
@@ -247,14 +145,10 @@ def deteccao_por_familia(particoes: pd.DataFrame) -> pd.DataFrame:
 
 
 def deteccao_por_fator(escores, B: pd.DataFrame) -> pd.DataFrame:
-    """
-    TPR e AUC agrupando os bots por forma, por perfil e por nível de tempo
-    (cada fator isoladamente). Média e desvio entre partições.
-    """
     fatores = pd.DataFrame([fatores_da_familia(f) for f in B["familia"]])
     linhas = []
     for fator in ("forma", "perfil", "nivel"):
-        if fatores[fator].nunique() < 2:   # ex.: só o nível principal está no teste
+        if fatores[fator].nunique() < 2:
             continue
         for valor, idx in fatores.groupby(fator).indices.items():
             if valor == "":
@@ -268,26 +162,20 @@ def deteccao_por_fator(escores, B: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(linhas)
 
 
-# ----------------------------------------------------------------------
-# Cenários de teste: todos os bots, só T0, só T1
-# ----------------------------------------------------------------------
 METRICAS_CENARIO = ["deteccao", "fpr", "precisao", "f1", "f2", "auc"]
 
 
 def nivel_dos_bots(B: pd.DataFrame) -> np.ndarray:
-    """Nível de tempo de cada bot ('T0', 'T1' ou '' se a família não informa)."""
     return np.array([fatores_da_familia(f)["nivel"] for f in B["familia"]])
 
 
 def cenarios_de_teste(B: pd.DataFrame) -> dict:
-    """{'T0': índices dos bots T0, 'T1': ...}; sem níveis, {'todos': todos os bots}."""
     niveis = nivel_dos_bots(B)
     cenarios = {nivel: np.flatnonzero(niveis == nivel) for nivel in sorted(set(niveis) - {""})}
     return cenarios or {"todos": np.arange(len(B))}
 
 
 def metricas_por_cenario(escores, cenarios: dict) -> pd.DataFrame:
-    """Uma linha por modelo x partição x cenário, com os humanos de teste da partição."""
     linhas = []
     for particao, p in enumerate(escores):
         for cenario, idx in cenarios.items():
@@ -310,18 +198,7 @@ def resumir_cenarios(df: pd.DataFrame) -> pd.DataFrame:
     return agg.reset_index()
 
 
-# ----------------------------------------------------------------------
-# Variação da quantidade de bots
-# ----------------------------------------------------------------------
 def variacao_bots(escores, config: dict, cenarios: dict) -> pd.DataFrame:
-    """
-    Em cada cenário, reamostra os bots do teste, sem reposição, para que
-    representem cada prevalência pedida (bots / (bots + humanos de teste)), e
-    recalcula as métricas com os escores já obtidos (os modelos não são
-    retreinados). A mesma amostra de bots é usada nos dois modelos. Média e
-    desvio sobre partições x repetições. Prevalências que exigem mais bots do
-    que o cenário tem são ignoradas.
-    """
     c = config["variacao_bots"]
     rng = np.random.default_rng(config["semente"])
     linhas = []
@@ -349,23 +226,11 @@ def variacao_bots(escores, config: dict, cenarios: dict) -> pd.DataFrame:
     grupos = df.groupby(["cenario", "modelo", "prevalencia"])
     agg = grupos[METRICAS_CENARIO].agg(["mean", "std"])
     agg.columns = [f"{m}_{e}" for m, e in agg.columns]
-    # n_bots varia em 1 entre partições quando o nº de humanos de teste difere
     agg.insert(0, "n_bots", grupos["n_bots"].mean().round().astype(int))
     return agg.reset_index()
 
 
-# ----------------------------------------------------------------------
-# Ablação
-# ----------------------------------------------------------------------
 def ablacao(H, B, config, base: pd.DataFrame, base_cenarios: pd.DataFrame = None, cenarios: dict = None):
-    """
-    Retira uma característica, depois um grupo, por vez, e compara com o
-    conjunto completo. Devolve (geral, por família, por cenário):
-      geral:       AUC, TPR e FPR e suas variações (o FPR fica perto de fpr_alvo
-                   por construção, pois o limiar é recalibrado em cada caso);
-      por família: variação do TPR de cada família;
-      por cenário: variação de AUC e TPR nos testes "todos", T0 e T1.
-    """
     referencia = base.groupby("modelo").mean(numeric_only=True)
     metricas = [m for m in ("auc", "deteccao", "fpr") if m in referencia.columns]
     familias = [c for c in referencia.columns if c.startswith("det:")]
@@ -399,10 +264,9 @@ def ablacao(H, B, config, base: pd.DataFrame, base_cenarios: pd.DataFrame = None
     return pd.DataFrame(linhas), pd.DataFrame(linhas_familias), pd.DataFrame(linhas_cenarios)
 
 
-# ----------------------------------------------------------------------
 def principal():
     config = carregar_config()
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--humanos", default=str(caminho(config, "humanos")))
     parser.add_argument("--bots", default=str(caminho(config, "bots_sessoes")))
     parser.add_argument("--saida", default=str(caminho(config, "tabelas")))
@@ -430,7 +294,6 @@ def principal():
         print(f"Sem sessões de bots em {pasta_bots}: avaliação só com humanos (FPR).")
     print(f"Humanos: {len(H)} sessões" + (f" | bots: {len(B)} sessões, {B['familia'].nunique()} famílias" if B is not None else ""))
 
-    # Análise 0: T0 x T1, uma única vez, com todos os bots. Depois, só o nível principal.
     comparacao = None
     principal_nivel = config.get("nivel_principal")
     if B is not None and len(set(nivel_dos_bots(B)) - {""}) > 1:
@@ -471,7 +334,7 @@ def principal():
         if len(por_familia):
             por_familia.to_csv(saida / "ablacao_familias.csv", index=False)
 
-    print(f"\nResumo{' — bots ' + principal_nivel if principal_nivel and B is not None else ''}"
+    print(f"\nResumo{' - bots ' + principal_nivel if principal_nivel and B is not None else ''}"
           f" (média ± desvio entre partições):")
     for nome, rotulo in MODELOS.items():
         r = resumo.loc[nome]

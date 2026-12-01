@@ -1,25 +1,3 @@
-"""
-01_gerar_trajetorias_f.py
-
-Gera as trajetórias sintéticas das 9 famílias (3 formas x 3 perfis de
-velocidade) a partir de trabalho_f/resultados/params_humanos.json, e a figura de exemplos.
-
-Saídas:
-  trabalho_f/dados/bot/trajetorias/NNNN_shape=A_vp=B.txt   uma linha "x y" por ponto, em pixels
-                                        da janela (mesma nomenclatura do
-                                        BeCAPTCHA-Mouse)
-  trabalho_f/dados/bot/trajetorias/indice.csv              parâmetros de cada trajetória (P0, Pc,
-                                        centro do alvo, M, a, b, semente)
-  trabalho_f/resultados/figuras/gerador_exemplos.pdf/.png
-
-Cada trajetória guarda o centro do alvo usado; o bot de replay posiciona o
-painel do checkbox nesse ponto antes de executar a trajetória.
-
-Uso:
-    python trabalho_f/scripts/01_gerar_trajetorias_f.py
-    python trabalho_f/scripts/01_gerar_trajetorias_f.py --params trabalho_f/resultados/params_humanos.json --n 20
-"""
-
 import argparse
 import csv
 import json
@@ -27,12 +5,12 @@ from pathlib import Path
 
 import matplotlib
 matplotlib.use("Agg")
-import matplotlib.pyplot as plt  
-import numpy as np  
+import matplotlib.pyplot as plt
+import numpy as np
 
-from common_f import (FAMILIAS_FORMA, FAMILIAS_PERFIL, RAIZ, caminho,  
+from common_f import (FAMILIAS_FORMA, FAMILIAS_PERFIL, RAIZ, caminho,
                       carregar_config, setor_direcao)
-from gerador_f import AmostradorParametros, trajetoria  
+from gerador_f import AmostradorParametros, trajetoria
 
 
 def _absoluto(p) -> Path:
@@ -41,7 +19,6 @@ def _absoluto(p) -> Path:
 
 
 def gerar_uma(amostrador, rng, forma, perfil, n_direcoes, tentativas):
-    """Sorteia parâmetros e gera uma trajetória que caiba inteira na janela."""
     w, h = amostrador.largura, amostrador.altura
     for _ in range(tentativas):
         p0 = amostrador.p0(rng)
@@ -59,7 +36,6 @@ def gerar_uma(amostrador, rng, forma, perfil, n_direcoes, tentativas):
 
 
 def figura_exemplos(exemplos, largura, altura, destino: Path):
-    """3 exemplos por família (linhas = perfil, colunas = forma) + incrementos por perfil."""
     fig, eixos = plt.subplots(3, 4, figsize=(15, 9.5),
                               gridspec_kw={"width_ratios": [1, 1, 1, 0.9]})
     cores = ["#1f77b4", "#d62728", "#2ca02c"]
@@ -71,7 +47,7 @@ def figura_exemplos(exemplos, largura, altura, destino: Path):
                 ax.plot(*pontos[0], "s", color=cores[k], ms=5)
                 ax.plot(*pontos[-1], "*", color="black", ms=8)
             ax.set_xlim(0, largura)
-            ax.set_ylim(altura, 0)  # y cresce para baixo, como na tela
+            ax.set_ylim(altura, 0)
             ax.set_aspect("equal")
             ax.tick_params(labelsize=7)
             if perfil == 0:
@@ -79,7 +55,6 @@ def figura_exemplos(exemplos, largura, altura, destino: Path):
             if forma == 0:
                 ax.set_ylabel(f"vp={perfil} ({FAMILIAS_PERFIL[perfil]})", fontsize=10)
 
-        # incremento (distância entre pontos consecutivos) ao longo da trajetória
         ax = eixos[perfil, 3]
         for k, pontos in enumerate(exemplos[(1, perfil)][:3]):
             passo = np.linalg.norm(np.diff(pontos, axis=0), axis=1)

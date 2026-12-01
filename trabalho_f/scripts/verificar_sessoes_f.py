@@ -1,27 +1,3 @@
-"""
-verificar_sessoes_f.py
-
-Verifica a integridade das sessões de uma pasta (humanos ou bots) e
-resume as distribuições principais. Serve para conferir a coleta antes de
-usar os dados (checklist: "verificar integridade").
-
-Verificações por sessão:
-  - versão do coletor e campos obrigatórios
-  - número de eventos (mínimo) e tamanho de mouse_movements == timestamps
-  - timestamps em ordem crescente; clique depois do último evento
-  - clique dentro do retângulo do alvo
-  - pontos fora da janela
-  - velocidade máxima entre eventos consecutivos (saltos suspeitos)
-
-Resumo: eventos, duração, Δt, velocidade, distância P0 -> alvo, e a
-distância entre o P0 de cada sessão e o clique da sessão anterior (no fluxo
-automático do coletor v3, a trajetória deve começar perto do clique anterior).
-
-Uso:
-    python trabalho_f/scripts/verificar_sessoes_f.py
-    python trabalho_f/scripts/verificar_sessoes_f.py --dir captcha_data_v2
-"""
-
 import argparse
 
 import numpy as np
@@ -41,7 +17,7 @@ def _percentis(nome, valores, unidade="", casas=1):
 
 
 def verificar(diretorio, versao_esperada, eventos_minimos, velocidade_maxima):
-    problemas = []  # (arquivo, descrição)
+    problemas = []
     resumo = {"eventos": [], "duracao": [], "dt_ms": [], "vel_max": [], "dist_alvo": [],
               "p0_vs_clique_anterior": [], "dt_sub_1ms": 0, "dt_total": 0}
     clique_anterior = None

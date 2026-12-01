@@ -1,12 +1,8 @@
-# Configuração única dos experimentos do TCC.
-# Todos os scripts em trabalho_f/scripts/ leem este arquivo via common_f.py.
-# Caminhos relativos à pasta do TCC.
-
 semente: 42
 
 caminhos:
-  humanos: captcha_data_f               # sessões humanas do coletor v3 (somente leitura)
-  humanos_v1: v1/captcha_data              # coletor v1 (erro de coordenadas), só referência
+  humanos: captcha_data_f
+  humanos_v1: v1/captcha_data
   bots_trajetorias: trabalho_f/dados/bot/trajetorias
   bots_sessoes: trabalho_f/dados/bot/sessoes
   resultados: trabalho_f/resultados
@@ -14,56 +10,49 @@ caminhos:
   figuras: trabalho_f/resultados/figuras
   modelos: trabalho_f/modelos
 
-# Pré-processamento e modelos (iguais aos do training.py)
 winsorizacao: [0.005, 0.995]
-n_humanos: 10000            # usa as N primeiras sessões humanas válidas, em ordem cronológica (null = todas)
+n_humanos: 10000
 k_folds: 5
-fpr_alvo: 0.05              # limiar de decisão calibrado para rejeitar 5% dos humanos de treino
-nivel_principal: T1         # T0 e T1 são comparados uma vez; as demais análises usam só este nível
-variacao_bots:            # 05_avaliar_f.py: reamostra os bots do teste para cada prevalência
-  # bots / (bots + humanos de teste). O máximo é 0,45 porque o teste tem 1.800 bots T1
-  # para 2.000 humanos (prevalência natural de 47,4%).
+fpr_alvo: 0.05
+nivel_principal: T1
+variacao_bots:
   prevalencias: [0.01, 0.05, 0.10, 0.25, 0.45]
-  repeticoes: 10            # sorteios por prevalência e por partição
+  repeticoes: 10
 svm:
   kernel: rbf
   nu: 0.05
   gamma: scale
 floresta:
   n_estimators: 100
-  max_samples: 256          # subamostra por árvore (padrão de Liu, Ting e Zhou, 2008)
+  max_samples: 256
   contamination: auto
 
-# Extração das 12 características (caracteristicas_f.py, Caracteristicas.de_config)
 caracteristicas:
-  min_dt: 0.001              # s; amostras mais próximas que isso são fundidas
-  dt_reamostragem: 0.010     # s; reamostragem temporal para velocidade e jerk
-  janela_suavizacao: 5       # pontos da média móvel sobre as posições reamostradas
-  passo_curvatura_px: 5.0    # px; reamostragem por comprimento de arco na curvatura
-  limiar_pico: 0.10          # fração do pico global para contar um pico de velocidade
-  limiar_vale: 0.50          # vale < 50% do menor pico separa dois submovimentos
-  k_final: 5                 # eventos finais da desaceleracao_final
-  faixas_entropia: 20        # faixas do histograma da entropia_velocidade (0 a v_pico)
+  min_dt: 0.001
+  dt_reamostragem: 0.010
+  janela_suavizacao: 5
+  passo_curvatura_px: 5.0
+  limiar_pico: 0.10
+  limiar_vale: 0.50
+  k_final: 5
+  faixas_entropia: 20
 
-# Estimação dos parâmetros nos humanos (00_estimar_parametros_f.py)
 estimacao:
-  L_minimo_ajuste: 50        # px; trajetórias mais curtas não entram no ajuste das formas
-  n_direcoes: 8              # setores de direção para M (como em Acien et al., 2022)
-  n_faixas_L: 3              # faixas de comprimento (tercis) para M
-  n_minimo_celula: 30        # abaixo disso, a célula usa a estatística da direção inteira
-  grade_b: [-8.0, 8.0, 0.25] # busca do expoente b da forma exponencial
+  L_minimo_ajuste: 50
+  n_direcoes: 8
+  n_faixas_L: 3
+  n_minimo_celula: 30
+  grade_b: [-8.0, 8.0, 0.25]
   percentis_parametros: [5, 95]
 
-# Gerador de trajetórias (01_gerar_trajetorias_f.py)
 gerador:
   trajetorias_por_familia: 150
   M_minimo: 10
-  tentativas_por_trajetoria: 50   # reamostra se a trajetória sair da tela
+  tentativas_por_trajetoria: 50
 
-# Bot de replay (03_bot_replay_f.py)
 replay:
-  sessoes_por_celula: 100   # por família (forma x perfil) e por nível de tempo
-  niveis_tempo: [T0, T1]    # T0: Δt fixo e clique imediato; T1: Δt e pausa antes do clique sorteados dos humanos
-  dt_T0_ms: 7               # T0: intervalo fixo entre pontos (≈ mediana humana de Δt, 6,8 ms)
-  atraso_inicio_ms: 150     # espera após o painel aparecer, antes de mover
-  limite_sessao_s: 10       # se a sessão não salvar nesse tempo, refaz
+  sessoes_por_celula: 100
+  niveis_tempo: [T0, T1]
+  dt_T0_ms: 7
+  atraso_inicio_ms: 150
+  limite_sessao_s: 10

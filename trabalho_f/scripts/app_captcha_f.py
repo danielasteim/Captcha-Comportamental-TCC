@@ -1,20 +1,3 @@
-"""
-app_captcha_f.py
-
-Base dos apps de CAPTCHA comportamental em tempo real (app_svm_f.py e
-app_floresta_f.py), equivalentes aos antigos svm_app.py e if_app.py (v1/).
-
-Usa a mesma interface da coleta (data_collection.py: tela cheia, painel em
-posição aleatória). Após o clique no checkbox, a sessão é salva, as
-características são extraídas (caracteristicas_f.py) e o escore de decisão
-do modelo treinado pelo 02_treinar_avaliar_f.py é comparado com o limiar
-calibrado no treino: escore >= limiar -> humano; escore < limiar -> bot.
-
-O resultado aparece no painel; Enter inicia uma nova tentativa e Esc encerra.
-As sessões testadas são gravadas em trabalho_f/dados/app/<modelo>/ (fora do
-git e separadas da base de treino).
-"""
-
 import json
 import tkinter as tk
 
@@ -24,7 +7,7 @@ import pandas as pd
 from caracteristicas_f import COLUNAS_EXTRAIDAS, Caracteristicas
 from common_f import PASTA_F, caminho, carregar_config
 
-from data_collection import Captcha  # noqa: E402  (RAIZ está no sys.path via common_f)
+from data_collection import Captcha
 
 NOMES = {"svm": "SVM de Uma Classe", "floresta": "Floresta de Isolação"}
 
@@ -33,11 +16,10 @@ def carregar_modelo(config: dict, nome: str) -> dict:
     arquivo = caminho(config, "modelos") / f"{nome}_f.joblib"
     if not arquivo.exists():
         raise SystemExit(f"Modelo não encontrado: {arquivo}. Rode antes o 02_treinar_avaliar_f.py.")
-    return joblib.load(arquivo)  # {"modelo": Pipeline, "limiar": float}
+    return joblib.load(arquivo)
 
 
 def avaliar_sessao(sessao: dict, modelo: dict, extrator: Caracteristicas):
-    """Devolve (escore, limiar, é_humano)."""
     X = pd.DataFrame([extrator.extrair(sessao)])[COLUNAS_EXTRAIDAS]
     if X.isna().any(axis=None):
         raise ValueError("trajetória curta demais para calcular as características")
@@ -46,8 +28,6 @@ def avaliar_sessao(sessao: dict, modelo: dict, extrator: Caracteristicas):
 
 
 class CaptchaAutenticacao(Captcha):
-    """Interface de coleta que, em vez de seguir direto, mostra a decisão do modelo."""
-
     def __init__(self, root, nome: str, modelo: dict, extrator: Caracteristicas, pasta_saida):
         self.nome = nome
         self.modelo = modelo
@@ -65,8 +45,6 @@ class CaptchaAutenticacao(Captcha):
             self.resultado = str(erro)
 
     def reset_session(self):
-        # O coletor chama reset_session logo após salvar; aqui a nova sessão
-        # só começa depois que o resultado for mostrado e o usuário apertar Enter.
         if self.resultado is None:
             return super().reset_session()
         self._mostrar_resultado()

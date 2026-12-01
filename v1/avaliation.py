@@ -1,21 +1,3 @@
-"""
-avaliacao_modelos.py
-
-Classe que reúne os critérios de avaliação e comparação dos modelos
-(seção 3.6 do capítulo de Metodologia). Carrega o dataset uma única
-vez no construtor, e cada critério da seção 3.6 é implementado como um
-método — adicionados um por vez, na mesma lógica da classe Features.
-
-Métodos disponíveis até agora:
-    - validacao_cruzada()  : seção 3.6.1, k-fold (k=5)
-
-Uso:
-    from avaliacao_modelos import AvaliacaoModelos
-
-    av = AvaliacaoModelos(dir_dados="captcha_data/")
-    av.validacao_cruzada(dir_saida="resultados/")
-"""
-
 from pathlib import Path
 
 import joblib
@@ -30,7 +12,6 @@ from features import Features, Winsorizador
 
 
 class AvaliacaoModelos:
-    # As 12 features oficiais do capítulo de Metodologia.
     COLUNAS_FEATURES = [
         "jerk_medio", "jerk_dp", "razao_trajetoria", "entropia_velocidade",
         "curvatura_media", "curvatura_dp", "taxa_retrocesso",
@@ -42,12 +23,8 @@ class AvaliacaoModelos:
     K_FOLDS = 5
 
     def __init__(self, dir_dados: str):
-        """Extrai as features de todas as sessões em dir_dados uma única vez."""
         self.dir_dados = dir_dados
         self.X = self._construir_dataset(dir_dados)
-        # Guarda o resultado de cada método de avaliação já executado,
-        # pra reaproveitar (ex.: montar um relatório final) sem precisar
-        # rodar tudo de novo.
         self.resultados = {}
 
     def _construir_dataset(self, dir_dados: str) -> pd.DataFrame:
@@ -55,11 +32,7 @@ class AvaliacaoModelos:
         df = extrator.transform_batch_from_dir(dir_dados)
         return df[self.COLUNAS_FEATURES].reset_index(drop=True)
 
-    # ------------------------------------------------------------------
-    # Helpers internos (não são critérios de avaliação em si)
-    # ------------------------------------------------------------------
     def _treinar_pipeline(self, X_treino: pd.DataFrame):
-        """Ajusta winsorizador + escalonador + SVM + Floresta usando só os dados recebidos."""
         winsorizador = Winsorizador(percentil_inferior=0.005, percentil_superior=0.995)
         X_w = winsorizador.ajustar_transformar(X_treino)
 
@@ -87,30 +60,14 @@ class AvaliacaoModelos:
         fpr = float((predicoes == -1).mean())
         return scores, fpr
 
-    # ------------------------------------------------------------------
-    # 3.6.1 — Validação cruzada k-fold
-    # ------------------------------------------------------------------
     def validacao_cruzada(self, dir_saida: str = None) -> dict:
-        """
-        Validação cruzada k-fold (k=5). Em cada fold, treina o pipeline
-        completo (winsorizador + escalonador + modelo) do zero usando
-        4 partições, e avalia na partição restante (held-out).
-
-        Registra, por fold: FPR, mediana e IQR do score de decisão.
-        Mede a estabilidade entre folds pelo desvio padrão das medianas
-        e pela sobreposição dos IQRs entre folds consecutivos.
-
-        Se dir_saida for informado, salva um .csv por modelo e os
-        scores brutos de cada fold (scores_por_fold.joblib, reutilizável
-        depois nos histogramas/boxplots da seção 3.6.1).
-        """
         X = self.X
         kf = KFold(n_splits=self.K_FOLDS, shuffle=True, random_state=self.SEMENTE_ALEATORIA)
 
         resultados = {"svm": [], "floresta": []}
         scores_por_fold = {"svm": [], "floresta": []}
 
-        print(f"Validação cruzada k-fold (k={self.K_FOLDS}) — {len(X)} sessões\n")
+        print(f"Validação cruzada k-fold (k={self.K_FOLDS}) - {len(X)} sessões\n")
 
         for fold_idx, (idx_treino, idx_val) in enumerate(kf.split(X), start=1):
             X_treino = X.iloc[idx_treino]
@@ -124,7 +81,7 @@ class AvaliacaoModelos:
             scores_por_fold["svm"].append(scores_svm)
             scores_por_fold["floresta"].append(scores_floresta)
 
-            print(f"Fold {fold_idx}/{self.K_FOLDS} — treino: {len(idx_treino)}, validação: {len(idx_val)}")
+            print(f"Fold {fold_idx}/{self.K_FOLDS} - treino: {len(idx_treino)}, validação: {len(idx_val)}")
             for nome_modelo, scores, fpr in [("svm", scores_svm, fpr_svm), ("floresta", scores_floresta, fpr_floresta)]:
                 q1, q3 = np.percentile(scores, [25, 75])
                 resultados[nome_modelo].append({
@@ -141,9 +98,7 @@ class AvaliacaoModelos:
                       f"IQR=[{r['q1']:.4f}, {r['q3']:.4f}]")
             print()
 
-        print("=" * 78)
         print("RESUMO DA VALIDAÇÃO CRUZADA (k=5)")
-        print("=" * 78)
 
         resumo = {}
         for nome_modelo in ["svm", "floresta"]:

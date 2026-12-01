@@ -1,25 +1,3 @@
-"""
-bots_teste.py
-
-Gera sessões artificiais simulando diferentes estratégias de bot, e
-testa os dois modelos treinados (SVM de Uma Classe e Floresta de
-Isolação) contra elas. Serve como sanity check rápido da efetividade
-dos modelos ANTES da avaliação formal (k-fold, AUC-ROC etc. — seção
-3.6 do capítulo de Metodologia): se os modelos não rejeitarem a
-maioria desses bots óbvios, algo está errado no treinamento.
-
-Estratégias de bot implementadas:
-    1. linear        - linha reta perfeita, velocidade constante, Δt fixo
-    2. teleporte      - poucos eventos, "pula" quase direto pro alvo
-    3. ruido_uniforme - pontos aleatórios sem nenhuma estrutura temporal/espacial
-    4. curva_suave    - curva de Bézier suave, velocidade constante (sem jerk)
-    5. replay_ruido   - replica uma sessão humana real, com pequeno ruído
-                        (simula um bot mais sofisticado tentando imitar humano)
-
-Uso:
-    python bots_teste.py --dir-modelos modelos/ --dir-dados-humanos captcha_data/
-"""
-
 import argparse
 import math
 import random
@@ -37,9 +15,6 @@ LARG_JANELA, ALT_JANELA = 500, 400
 CENTRO_CHECKBOX = (Features.CHECKBOX_CENTER_X, Features.CHECKBOX_CENTER_Y)
 
 
-# ----------------------------------------------------------------------
-# Helpers de construção de sessão
-# ----------------------------------------------------------------------
 def _nova_sessao(nome_bot: str) -> dict:
     return {
         'session_id': datetime.now().strftime('%Y%m%d_%H%M%S_%f'),
@@ -55,7 +30,6 @@ def _nova_sessao(nome_bot: str) -> dict:
     }
 
 def _finalizar_sessao(sessao: dict, pontos: list, tempos: list, posicao_clique: tuple) -> dict:
-    """Preenche mouse_movements/timestamps/distance_traveled/click_data a partir de pontos+tempos."""
     t0 = tempos[0]
     distancia_total = 0.0
     for i, ((x, y), t) in enumerate(zip(pontos, tempos)):
@@ -77,11 +51,7 @@ def _finalizar_sessao(sessao: dict, pontos: list, tempos: list, posicao_clique: 
     return sessao
 
 
-# ----------------------------------------------------------------------
-# Estratégias de bot
-# ----------------------------------------------------------------------
 def gerar_bot_linear(n_pontos: int = 30) -> dict:
-    """Linha reta perfeita, velocidade constante, Δt fixo — o bot mais ingênuo possível."""
     sessao = _nova_sessao('linear')
     x0, y0 = random.randint(0, 100), random.randint(0, 100)
     xc, yc = CENTRO_CHECKBOX
@@ -100,7 +70,6 @@ def gerar_bot_linear(n_pontos: int = 30) -> dict:
 
 
 def gerar_bot_teleporte(n_pontos: int = 3) -> dict:
-    """Poucos eventos, salto quase direto pro alvo — sem trajetória real."""
     sessao = _nova_sessao('teleporte')
     xc, yc = CENTRO_CHECKBOX
     agora = time.time()
@@ -110,7 +79,6 @@ def gerar_bot_teleporte(n_pontos: int = 3) -> dict:
 
 
 def gerar_bot_ruido_uniforme(n_pontos: int = 25) -> dict:
-    """Pontos aleatórios sem nenhuma estrutura espacial ou temporal."""
     sessao = _nova_sessao('ruido_uniforme')
     agora = time.time()
     pontos = [(random.uniform(0, LARG_JANELA), random.uniform(0, ALT_JANELA)) for _ in range(n_pontos)]
@@ -120,16 +88,9 @@ def gerar_bot_ruido_uniforme(n_pontos: int = 25) -> dict:
 
 
 def gerar_bot_curva_suave(n_pontos: int = 35) -> dict:
-    """
-    Curva de Bézier quadrática suave, com velocidade aproximadamente
-    constante e Δt fixo — tenta parecer "mais humano" evitando uma
-    linha reta, mas ainda é matematicamente perfeita demais (jerk e
-    curvatura quase sem variância).
-    """
     sessao = _nova_sessao('curva_suave')
     x0, y0 = random.randint(0, 100), random.randint(0, 100)
     xc, yc = CENTRO_CHECKBOX
-    # ponto de controle deslocado, pra criar uma curva
     xm = (x0 + xc) / 2 + random.uniform(-60, 60)
     ym = (y0 + yc) / 2 + random.uniform(-60, 60)
 
@@ -147,12 +108,6 @@ def gerar_bot_curva_suave(n_pontos: int = 35) -> dict:
 
 
 def gerar_bot_replay_ruido(sessao_humana: dict, ruido_px: float = 3.0, ruido_t: float = 0.003) -> dict:
-    """
-    Replica uma sessão humana real, adicionando pequeno ruído gaussiano
-    de posição e tempo — simula um bot mais sofisticado tentando
-    imitar um humano (ataque de "replay" mencionado na seção de
-    Limitações do capítulo).
-    """
     sessao = _nova_sessao('replay_ruido')
     movimentos = sessao_humana.get('mouse_movements', [])
     timestamps = sessao_humana.get('timestamps', [])
@@ -171,7 +126,7 @@ def gerar_bot_replay_ruido(sessao_humana: dict, ruido_px: float = 3.0, ruido_t: 
         pontos.append((x, y))
         tempos.append(agora + max(dt_relativo, 0))
 
-    tempos = sorted(tempos)  # garante ordem crescente mesmo com ruído no tempo
+    tempos = sorted(tempos)
 
     click_pos_original = click_data.get('click_position', list(CENTRO_CHECKBOX))
     click_pos_ruidoso = (
@@ -181,9 +136,6 @@ def gerar_bot_replay_ruido(sessao_humana: dict, ruido_px: float = 3.0, ruido_t: 
     return _finalizar_sessao(sessao, pontos, tempos, click_pos_ruidoso)
 
 
-# ----------------------------------------------------------------------
-# Avaliação contra os modelos treinados
-# ----------------------------------------------------------------------
 def carregar_pipeline(dir_modelos: Path):
     extrator = Features()
     winsorizador = joblib.load(dir_modelos / "winsorizador.joblib")
@@ -217,7 +169,6 @@ def main():
     dir_modelos = Path(args.dir_modelos)
     extrator, winsorizador, escalonador, svm, floresta, colunas = carregar_pipeline(dir_modelos)
 
-    # Carrega algumas sessões humanas reais para o bot de replay (se existirem)
     sessoes_humanas = []
     dir_humanos = Path(args.dir_dados_humanos)
     if dir_humanos.exists():
@@ -237,12 +188,11 @@ def main():
     if sessoes_humanas:
         geradores['replay_ruido'] = lambda: gerar_bot_replay_ruido(random.choice(sessoes_humanas))
     else:
-        print(f"[aviso] Nenhuma sessão humana encontrada em '{dir_humanos}' — "
+        print(f"[aviso] Nenhuma sessão humana encontrada em '{dir_humanos}' - "
               f"pulando o bot 'replay_ruido'.")
 
     print(f"\nGerando {args.n_por_tipo} sessões por tipo de bot e pontuando com os modelos...\n")
     print(f"{'Tipo de bot':<18} {'N':>5}  {'SVM rejeitou':>14}  {'Floresta rejeitou':>18}")
-    print("-" * 62)
 
     resultados = {}
     for nome, gerar in geradores.items():
@@ -271,7 +221,7 @@ def main():
     print("Taxa de rejeição = % dos bots corretamente identificados como anômalos.")
     print("Valores altos (próximos de 100%) nos bots 'óbvios' (linear, teleporte, ruido_uniforme)")
     print("indicam que os modelos aprenderam o padrão humano corretamente.")
-    print("Valores baixos no 'replay_ruido' são esperados — é o bot mais sofisticado e o mais")
+    print("Valores baixos no 'replay_ruido' são esperados - é o bot mais sofisticado e o mais")
     print("difícil de detectar, conforme discutido na seção de Limitações do capítulo.")
 
 

@@ -1,41 +1,3 @@
-"""
-data_collection.py
-
-Janela de coleta de dados comportamentais (movimentação do mouse) em
-um sistema CAPTCHA para futuro treinamento de dois modelos.
-
-Inicialmente a ideia era coletar de vários usuários, por isso as descrições em inglês
-No entanto por ética de dados, não será utilizado coleta de usuários externos
-
-Versão 2 do coletor (VERSAO_COLETOR):
-  - Janela em tela cheia; o painel com o checkbox é sorteado numa posição
-    aleatória da tela a cada sessão (antes era a janela 500x400 que mudava de lugar).
-  - Todas as coordenadas (movimentos e clique) estão no referencial da janela,
-    calculadas a partir de x_root/y_root. Na v1, event.x/event.y ficavam
-    relativos ao widget sob o cursor (frame, checkbox), misturando referenciais.
-  - O clique é a posição real do <ButtonPress-1> no checkbox, não a última
-    posição de movimento.
-  - O primeiro evento de movimento também é salvo.
-  - Tamanho da janela e geometria do checkbox-alvo são salvos por sessão.
-  - As sessões v2 são salvas em captcha_data_v2/, separadas das sessões v1.
-
-Versão 3:
-  - Só o quadrado do checkbox é clicável; o texto "Autenticação" virou um
-    rótulo separado. O alvo (session['target']) é apenas o quadrado.
-  - Fluxo automático: ao clicar no checkbox, a sessão é salva e a próxima
-    começa após PAUSA_ENTRE_SESSOES_MS, com o painel em outra posição. Sem
-    diálogos; a trajetória seguinte parte de onde o cursor parou.
-  - Escala de DPI do Windows salva por sessão.
-  - As sessões v3 são salvas em captcha_data_v3/.
-
-Uso:
-    python data_collection.py
-    (Esc fecha a aplicação)
-
-Dependências:
-    pip install numpy tkinter
-"""
-
 import tkinter as tk
 from tkinter import ttk, simpledialog
 import time
@@ -51,17 +13,13 @@ import numpy as np
 VERSAO_COLETOR = 3
 PASTA_SAIDA = 'captcha_data_f'
 
-# Intervalo entre o clique e o início da próxima sessão
 PAUSA_ENTRE_SESSOES_MS = 100
 
-# Tamanho do painel que contém o checkbox
 LARGURA_PAINEL, ALTURA_PAINEL = 400, 250
-# Distância mínima entre o painel e a borda da tela
 MARGEM_PAINEL = 20
 
 
 def _escala_dpi():
-    """Escala de exibição do Windows em % (100 = sem escala); None fora do Windows."""
     try:
         import ctypes
         return ctypes.windll.shcore.GetScaleFactorForDevice(0)
@@ -71,17 +29,13 @@ def _escala_dpi():
 
 class Captcha:
     def __init__(self, root, usuario=None, pasta_saida=PASTA_SAIDA):
-        # usuario e pasta_saida permitem reaproveitar a interface no bot de
-        # replay (trabalho_f/scripts/03_bot_replay_f.py) sem o diálogo de nome
         self.root = root
         self.root.title("Behavioral CAPTCHA")
         self.root.configure(bg='#f0f0f0')
         self.pasta_saida = pasta_saida
 
-        # Dados da sessão
         self.session_data = self._nova_sessao(session_user=[])
 
-        # Recorda sessão do usuário
         name = usuario if usuario is not None else simpledialog.askstring(
             title="Identificação",
             prompt="Digite seu nome e último sobrenome:",
@@ -98,7 +52,6 @@ class Captcha:
         self.root.bind('<Escape>', lambda event: self.root.quit())
         self.root.update()
 
-        # Variaveis
         self.start_time = time.time()
         self.last_position = None
         self.last_time = time.time()
@@ -129,19 +82,10 @@ class Captcha:
         }
 
     def _posicao_na_janela(self, event):
-        """Converts an event position to window coordinates, regardless of the widget under the cursor.
-
-        Converte a posição do evento para o referencial da janela,
-        independente do widget que está sob o cursor.
-        """
         return (event.x_root - self.root.winfo_rootx(),
                 event.y_root - self.root.winfo_rooty())
 
     def _posicao_aleatoria_painel(self):
-        """Pick a random center for the panel, keeping it fully on screen.
-
-        Sorteia o centro do painel do checkbox, mantendo-o inteiro na tela.
-        """
         win_w = self.root.winfo_width()
         win_h = self.root.winfo_height()
 
@@ -153,11 +97,6 @@ class Captcha:
         return random.randint(min_x, max_x), random.randint(min_y, max_y)
 
     def _registrar_geometria(self):
-        """Save window size and checkbox geometry, in window coordinates.
-
-        Salva o tamanho da janela e a geometria do checkbox-alvo, no
-        referencial da janela.
-        """
         self.root.update_idletasks()
 
         root_x = self.root.winfo_rootx()
@@ -187,21 +126,13 @@ class Captcha:
         }
 
     def setup_ui(self):
-        """Sets up the UI environment including title, frames, checkbox, icon and status of verification.
-
-        Realiza a configuração da interface incluindo titulo, frames, checkbox, icone e status da verificação.
-        """
-
-
         for widget in self.root.winfo_children():
             widget.destroy()
 
-        # Painel em posição aleatória da tela
         panel_x, panel_y = self._posicao_aleatoria_painel()
         main_frame = tk.Frame(self.root, bg='#ffffff', relief=tk.RAISED, borderwidth=2)
         main_frame.place(x=panel_x, y=panel_y, anchor='center', width=LARGURA_PAINEL, height=ALTURA_PAINEL)
 
-        # Titulo
         title_label = tk.Label(
             main_frame,
             text="Verifique se é humano",
@@ -211,12 +142,10 @@ class Captcha:
         )
         title_label.pack(pady=20)
 
-        # Checkbox fram
         checkbox_frame = tk.Frame(main_frame, bg='#ffffff', relief=tk.GROOVE, borderwidth=2)
         checkbox_frame.pack(pady=30, padx=40, fill='x')
 
         self.checkbox_var = tk.BooleanVar()
-        # Só o quadrado é clicável: Checkbutton sem texto, com rótulo ao lado
         self.checkbox = tk.Checkbutton(
             checkbox_frame,
             variable=self.checkbox_var,
@@ -239,17 +168,14 @@ class Captcha:
         )
         checkbox_texto.pack(side='left', padx=(4, 0))
 
-        # Icone: o Tkinter no Windows desenha emoji só em contorno, então a
-        # raposa colorida vem de uma imagem (trabalho_f/raposa_f.png)
         caminho_icone = os.path.join(os.path.dirname(os.path.abspath(__file__)), 'trabalho_f', 'raposa_f.png')
         if os.path.exists(caminho_icone):
-            self.imagem_icone = tk.PhotoImage(file=caminho_icone)  # referência guardada para não sumir
+            self.imagem_icone = tk.PhotoImage(file=caminho_icone)
             icon_label = tk.Label(checkbox_frame, image=self.imagem_icone, bg='#ffffff')
         else:
             icon_label = tk.Label(checkbox_frame, text="🦊", font=('Arial', 24), bg='#ffffff')
         icon_label.pack(side='right', padx=10)
 
-        # Status da interação
         self.status_label = tk.Label(
             main_frame,
             text="Mova seu mouse e clique na checkbox para verificar sua autenticidade",
@@ -259,7 +185,6 @@ class Captcha:
         )
         self.status_label.pack(pady=10)
 
-        # Counter de movimentos
         self.counter_label = tk.Label(
             main_frame,
             text=f"Sessão {self.sessions_count} · Movimentos: 0",
@@ -275,17 +200,12 @@ class Captcha:
 
 
     def track_mouse_movement(self, event):
-        """Track mouse movements and calculate behavioral metrics.
-
-        Calculo os movimentos do mouse e as métricas comportacionais.
-        """
         if not self.is_tracking:
             return
 
         current_time = time.time()
         current_pos = self._posicao_na_janela(event)
 
-        # Posição e timestamp (inclui o primeiro evento)
         self.session_data['mouse_movements'].append({
             'x': current_pos[0],
             'y': current_pos[1],
@@ -293,7 +213,6 @@ class Captcha:
         })
         self.session_data['timestamps'].append(current_time)
 
-        # Atualiza contador
         self.counter_label.config(
             text=f"Sessão {self.sessions_count} · "
                  f"Movimentos: {len(self.session_data['mouse_movements'])}"
@@ -305,13 +224,11 @@ class Captcha:
             self.recent_positions.append((current_pos, current_time))
             return
 
-        # Distancia dx dy
         dx = current_pos[0] - self.last_position[0]
         dy = current_pos[1] - self.last_position[1]
         distance = math.sqrt(dx**2 + dy**2)
         self.session_data['distance_traveled'] += distance
 
-        # Velocidade e aceleração
         time_delta = current_time - self.last_time
         if time_delta > 0:
             velocity = distance / time_delta
@@ -326,10 +243,6 @@ class Captcha:
         self.last_time = current_time
 
     def calculate_acceleration(self):
-        """Calculate acceleration from recent positions.
-
-        Calcula aceleração a partir de posições recentes.
-        """
         if len(self.recent_positions) < 3:
             return 0
 
@@ -360,12 +273,10 @@ class Captcha:
 
 
     def ao_pressionar_checkbox(self, event):
-        """Store the real click position | Guarda a posição real do clique."""
         self.posicao_pressionada = self._posicao_na_janela(event)
         self.instante_pressionado = time.time()
 
     def on_checkbox_click(self):
-        """Handle checkbox click event | Evento de clique do checkbox."""
         print("Checkbox clicked!")
 
         if not self.checkbox_checked and self.checkbox_var.get():
@@ -394,14 +305,12 @@ class Captcha:
 
 
     def submit_data(self):
-        """Save session data and show results | Salvar os dados da sessão."""
         self._separar_eventos_apos_clique()
 
         if len(self.session_data['mouse_movements']) < 5:
             self.status_label.config(
                 text="Movimento insuficiente: mova o mouse e clique de novo", fg='#ff6666'
             )
-            # Desmarca o checkbox e continua registrando na mesma sessão
             self.checkbox_var.set(False)
             self.checkbox_checked = False
             self.posicao_pressionada = None
@@ -422,25 +331,17 @@ class Captcha:
 
         print(f"\nData saved to: {filename}")
 
-        # Próxima sessão automática, sem diálogos (Esc encerra)
         self.status_label.config(
-            text=f"✓ Sessão {self.sessions_count} salva — a próxima começa em instantes", fg='#4CAF50'
+            text=f"Sessão {self.sessions_count} salva - a próxima começa em instantes", fg='#4CAF50'
         )
         self.checkbox.config(state='disabled')
         self.sessions_count += 1
         self.root.after(PAUSA_ENTRE_SESSOES_MS, self.reset_session)
 
     def ao_salvar_sessao(self, arquivo):
-        """Chamado depois que a sessão é salva; o bot de replay sobrescreve."""
         pass
 
     def _separar_eventos_apos_clique(self):
-        """
-        O clique é registrado ao pressionar o botão, mas o checkbox só confirma
-        ao soltar (~100 ms depois); movimentos nesse intervalo não fazem parte
-        da trajetória até o alvo. Move-os para 'movements_after_click' e
-        recalcula a distância percorrida só com a trajetória até o clique.
-        """
         instante_clique = self.session_data['click_data']['click_timestamp']
         timestamps = self.session_data['timestamps']
         corte = sum(1 for t in timestamps if t <= instante_clique)
@@ -459,7 +360,6 @@ class Captcha:
         )
 
     def calculate_metrics(self):
-        """Calculate summary metrics from session data | Calcular as métricas da sessão."""
         velocities = self.session_data['velocities']
         accelerations = self.session_data['accelerations']
 
@@ -475,10 +375,7 @@ class Captcha:
         }
 
     def reset_session(self):
-        """Reset for new session | Resetar para nova sessão."""
-        print("\n" + "=" * 50)
         print("Starting new session...")
-        print("=" * 50)
 
         self.checkbox_checked = False
         self.is_tracking = True
@@ -492,16 +389,11 @@ class Captcha:
             session_user=self.session_data["session_user"]
         )
 
-        # Gera o painel em um local aleatório da tela
         self.setup_ui()
 
 
-
-
 if __name__ == "__main__":
-    print("=" * 50)
     print("CAPTCHA - Data Collection | Registro de Dados")
-    print("=" * 50)
     print("\nStarting application... | Iniciando aplicação...\n")
 
     root = tk.Tk()

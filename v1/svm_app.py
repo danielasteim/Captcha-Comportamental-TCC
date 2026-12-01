@@ -1,19 +1,3 @@
-"""
-svm_app.py
-
-Interface CAPTCHA comportamental que autentica o usuário em tempo real
-usando o modelo de SVM de Uma Classe já treinado.
-
-Fluxo: captura os dados de mouse (mesma lógica de data_collection.py)
--> extrai as features (Features, feature_processor.py) -> aplica o
-mesmo pipeline de pré-processamento do treino (Winsorizador +
-StandardScaler) -> pontua com o modelo -> mostra o resultado da
-autenticação na tela.
-
-Uso:
-    python svm_app.py
-"""
-
 import tkinter as tk
 from tkinter import ttk, messagebox
 import time
@@ -32,7 +16,6 @@ DIR_MODELOS = Path(__file__).parent / "modelos"
 
 
 class CaptchaSVM:
-    # --- Tema azul ---
     COR_FUNDO_JANELA = '#FFEBEE'
     COR_FUNDO_CARTAO = '#FFFFFF'
     COR_PRIMARIA = '#C62828'
@@ -46,17 +29,15 @@ class CaptchaSVM:
 
     def __init__(self, root):
         self.root = root
-        self.root.title(f"CAPTCHA Comportamental — {self.NOME_MODELO}")
+        self.root.title(f"CAPTCHA Comportamental - {self.NOME_MODELO}")
         self.root.configure(bg=self.COR_FUNDO_JANELA)
 
-        # --- Carrega o pipeline treinado ---
         self.extrator = Features()
         self.winsorizador = joblib.load(DIR_MODELOS / "winsorizador.joblib")
         self.escalonador = joblib.load(DIR_MODELOS / "escalonador.joblib")
         self.modelo = joblib.load(DIR_MODELOS / self.ARQUIVO_MODELO)
         self.colunas_features = joblib.load(DIR_MODELOS / "colunas_features.joblib")
 
-        # --- Dados da sessão (mesma estrutura de data_collection.py) ---
         self.session_data = {
             'session_id': datetime.now().strftime('%Y%m%d_%H%M%S_%f'),
             'session_user': ['TESTE_AUTENTICACAO'],
@@ -80,7 +61,6 @@ class CaptchaSVM:
         self.montar_interface()
 
     def _randomizar_posicao_janela(self):
-        """Posiciona a janela em um local aleatório da tela (igual ao coletor)."""
         LARG_JANELA, ALT_JANELA = 500, 400
         self.root.update_idletasks()
         largura_tela = self.root.winfo_screenwidth()
@@ -151,7 +131,6 @@ class CaptchaSVM:
         self.root.bind('<Motion>', self.rastrear_movimento_mouse)
 
     def rastrear_movimento_mouse(self, event):
-        """Mesma lógica de captura de data_collection.py."""
         if not self.is_tracking:
             return
 
@@ -191,7 +170,6 @@ class CaptchaSVM:
         self.last_time = agora
 
     def calcular_aceleracao(self):
-        """Mesma lógica de data_collection.py (mantida só por completude/compatibilidade)."""
         if len(self.recent_positions) < 3:
             return 0
         posicoes = list(self.recent_positions)
@@ -234,7 +212,6 @@ class CaptchaSVM:
             self.is_tracking = True
 
     def autenticar(self):
-        """Extrai as features e pontua a sessão com o modelo treinado."""
         if len(self.session_data['mouse_movements']) < 5:
             messagebox.showwarning(
                 "Dados insuficientes",
@@ -250,14 +227,14 @@ class CaptchaSVM:
         X_winsorizado = self.winsorizador.transformar(X)
         X_escalonado = self.escalonador.transform(X_winsorizado)
 
-        predicao = self.modelo.predict(X_escalonado)[0]   # 1 = humano, -1 = anômalo
+        predicao = self.modelo.predict(X_escalonado)[0]
         score = self.modelo.decision_function(X_escalonado)[0]
 
         if predicao == 1:
-            mensagem = f"✓ Autenticado como humano\n({self.NOME_MODELO} — score: {score:.3f})"
+            mensagem = f"Autenticado como humano\n({self.NOME_MODELO} - score: {score:.3f})"
             cor = self.COR_APROVADO
         else:
-            mensagem = f"✗ Rejeitado — comportamento anômalo\n({self.NOME_MODELO} — score: {score:.3f})"
+            mensagem = f"Rejeitado - comportamento anômalo\n({self.NOME_MODELO} - score: {score:.3f})"
             cor = self.COR_REJEITADO
 
         self.status_label.config(text=mensagem, fg=cor)

@@ -1,29 +1,3 @@
-"""
-02_treinar_f.py
-
-Treina o SVM de Uma Classe e a Floresta de Isolação com as 12 características
-(caracteristicas_f.py) usando todas as sessões humanas.
-
-Cada modelo é um Pipeline ResiduoFitts -> WinsorizadorF -> StandardScaler ->
-modelo (modelos_f.py). O limiar de decisão é calibrado para rejeitar
-config["fpr_alvo"] dos humanos de treino, igualando o ponto de operação dos
-dois modelos.
-
-Saídas:
-  trabalho_f/resultados/tabelas/caracteristicas_humanos.csv
-      cache da extração (use --recalcular para refazer); lido também pelo
-      05_avaliar_f.py e pelo 04_figura_fronteira_f.py
-  trabalho_f/modelos/svm_f.joblib, floresta_f.joblib
-      {"modelo": Pipeline ajustado, "limiar": float}
-
-A avaliação (validação cruzada, ablação, comparação entre modelos) fica no
-05_avaliar_f.py.
-
-Uso:
-    python trabalho_f/scripts/02_treinar_f.py
-    python trabalho_f/scripts/02_treinar_f.py --recalcular
-"""
-
 import argparse
 import time
 from pathlib import Path
@@ -37,7 +11,7 @@ from modelos_f import MODELOS, calibrar_limiar, extrair_com_cache, montar_modelo
 
 def principal():
     config = carregar_config()
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    parser = argparse.ArgumentParser()
     parser.add_argument("--humanos", default=str(caminho(config, "humanos")))
     parser.add_argument("--saida", default=str(caminho(config, "tabelas")),
                         help="pasta do cache de características")

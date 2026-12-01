@@ -1,14 +1,3 @@
-"""
-modelos_f.py
-
-Peças comuns ao treino (02_treinar_f.py) e à avaliação (05_avaliar_f.py):
-montagem do Pipeline de cada modelo, calibração do limiar e extração das
-características com cache em CSV.
-
-SelecionarColunas fica aqui (e não no script) para que os modelos salvos com
-joblib possam ser carregados por qualquer script que importe este módulo.
-"""
-
 import json
 import re
 from pathlib import Path
@@ -27,8 +16,6 @@ MODELOS = {"svm": "SVM de Uma Classe", "floresta": "Floresta de Isolação"}
 
 
 class SelecionarColunas(BaseEstimator, TransformerMixin):
-    """Mantém só as colunas pedidas (usado na ablação)."""
-
     def __init__(self, colunas=None):
         self.colunas = colunas
 
@@ -58,23 +45,10 @@ def montar_modelo(nome: str, config: dict, colunas=None) -> Pipeline:
 
 
 def calibrar_limiar(modelo: Pipeline, X_treino: pd.DataFrame, fpr_alvo: float) -> float:
-    """
-    Limiar do escore de decisão que rejeita a fração fpr_alvo dos humanos de
-    treino: o quantil fpr_alvo de f(x). Iguala o ponto de operação dos dois
-    modelos, que nos limiares padrão (f(x) < 0) rejeitam frações diferentes.
-    """
     return float(np.quantile(modelo.decision_function(X_treino), fpr_alvo))
 
 
-# ----------------------------------------------------------------------
-# Dados
-# ----------------------------------------------------------------------
 def selecionar_humanos(H: pd.DataFrame, config: dict) -> pd.DataFrame:
-    """
-    Base humana usada no treino e na avaliação: as config["n_humanos"]
-    primeiras sessões em ordem cronológica (o nome do arquivo começa pela data
-    e hora da sessão). Sem a chave, ou com null, usa todas.
-    """
     n = config.get("n_humanos")
     H = H.sort_index()
     if n is None or n >= len(H):

@@ -1,27 +1,3 @@
-"""
-00_estimar_parametros_f.py
-
-Estima, a partir das sessões humanas, os parâmetros livres do gerador de
-trajetórias e salva em trabalho_f/resultados/params_humanos.json:
-
-  - P0: posição do primeiro evento, relativa ao tamanho da janela
-  - alvo: centro do checkbox, relativo ao tamanho da janela
-  - deslocamento do clique em relação ao centro do alvo (px)
-  - M (número de eventos): média e desvio por direção (8 setores, como em
-    Acien et al., 2022) x faixa de comprimento L (tercis)
-  - Δt entre eventos: função quantil empírica (usada no nível T1 do replay)
-  - pausa entre o último movimento e o clique (também usada no nível T1)
-  - forma quadrática: distribuição de a
-  - forma exponencial: distribuição de a e b (e os pares (a, b))
-
-Os coeficientes de forma são adimensionais (sistema local s = u/L, z = w/L),
-então valem para qualquer comprimento de trajetória.
-
-Uso:
-    python trabalho_f/scripts/00_estimar_parametros_f.py
-    python trabalho_f/scripts/00_estimar_parametros_f.py --dir captcha_data_f --limite 1000   # teste rápido
-"""
-
 import argparse
 import json
 import time
@@ -35,7 +11,6 @@ from gerador_f import ajustar_exponencial, ajustar_quadratica
 
 
 def _resumo(valores, p_inf, p_sup, n_quantis=101):
-    """Percentis e função quantil restrita a [p_inf, p_sup] (usada para amostrar)."""
     v = np.asarray(valores, dtype=float)
     return {
         "n": int(v.size),
@@ -55,7 +30,7 @@ def estimar(diretorio, config, limite=None):
     grade_b = grade_b[np.abs(grade_b) > 1e-9]
 
     p0_rel, alvo_rel, desloc, dts, pausas = [], [], [], [], []
-    linhas_M = []  # (setor, L, M)
+    linhas_M = []
     a_quad, pares_exp, r2_quad, r2_exp = [], [], [], []
     larguras, alturas, versoes = [], [], set()
     n_sessoes = n_descartadas = 0
@@ -80,7 +55,6 @@ def estimar(diretorio, config, limite=None):
         alvo_rel.append([alvo[0] / largura, alvo[1] / altura])
         desloc.append((pc - alvo).tolist())
         dts.append(np.diff(tempos))
-        # pausa antes do clique: do último evento de movimento (até o clique) ao clique
         instante_clique = sessao.get("click_data", {}).get("click_timestamp")
         if instante_clique is not None and np.any(tempos <= instante_clique):
             pausas.append(float(instante_clique - tempos[tempos <= instante_clique][-1]))
@@ -91,7 +65,7 @@ def estimar(diretorio, config, limite=None):
         if L < est["L_minimo_ajuste"]:
             continue
         s, z, _ = para_sistema_local(pontos, p0, pc)
-        sst = float(z @ z)  # referência: trajetória reta (z = 0)
+        sst = float(z @ z)
         a, sse_q = ajustar_quadratica(s, z)
         a_e, b_e, sse_e = ajustar_exponencial(s, z, grade_b)
         a_quad.append(a)
@@ -103,7 +77,6 @@ def estimar(diretorio, config, limite=None):
     if n_sessoes == 0:
         raise SystemExit(f"Nenhuma sessão válida em '{diretorio}'.")
 
-    # --- M por direção x faixa de L ---
     setores = np.array([l[0] for l in linhas_M])
     Ls = np.array([l[1] for l in linhas_M])
     Ms = np.array([l[2] for l in linhas_M])
@@ -124,7 +97,6 @@ def estimar(diretorio, config, limite=None):
                 "desvio": float(amostra.std()),
             })
 
-    # --- exponencial: pares (a, b) dentro de p5..p95 de cada coeficiente ---
     pares = np.array(pares_exp)
     a_lim = np.percentile(pares[:, 0], [p_inf, p_sup])
     b_lim = np.percentile(pares[:, 1], [p_inf, p_sup])
@@ -154,12 +126,9 @@ def estimar(diretorio, config, limite=None):
         "dt": {
             "geral": {"media_ms": float(dts.mean() * 1000), "mediana_ms": float(np.median(dts) * 1000)},
             "quantis_s": np.percentile(dts, np.linspace(0, 100, 1001)).round(6).tolist(),
-            # sem os intervalos < 1 ms (eventos entregues em rajada, ver min_dt
-            # em caracteristicas_f.py); é desta distribuição que o nível T1 do bot sorteia
             "quantis_s_min_1ms": np.percentile(dts[dts >= 0.001], np.linspace(0, 100, 1001)).round(6).tolist(),
             "mediana_ms_min_1ms": float(np.median(dts[dts >= 0.001]) * 1000),
         },
-        # pausa entre o último movimento e o clique (sorteada no nível T1 do replay)
         "pausa_clique": {
             "mediana_ms": float(np.median(pausas) * 1000),
             "quantis_s": np.percentile(pausas, np.linspace(0, 100, 1001)).round(6).tolist(),
@@ -197,7 +166,7 @@ def principal():
 
     o, M, q, e = params["origem"], params["M"], params["quadratica"], params["exponencial"]
     print(f"Sessões: {o['sessoes_usadas']} usadas, {o['sessoes_descartadas']} descartadas "
-          f"(coletor v{o['versoes_coletor']}) — {time.time() - t0:.1f}s")
+          f"(coletor v{o['versoes_coletor']}) - {time.time() - t0:.1f}s")
     print(f"Janela: {params['janela']['largura']}x{params['janela']['altura']}")
     print(f"M: média {M['geral']['media']:.1f}, desvio {M['geral']['desvio']:.1f}, "
           f"faixas de L (px): {[round(x) for x in M['limites_L']]}")
