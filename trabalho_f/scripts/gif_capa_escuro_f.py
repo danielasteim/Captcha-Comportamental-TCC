@@ -93,6 +93,38 @@ def trajetoria():
     return pontos, tempos, Image.fromarray(base.astype(np.uint8))
 
 
+def fundo_painel(original):
+    """Painel identico ao do GIF original; so as cores dos textos mudam."""
+    a = np.asarray(original.convert("RGB")).astype(np.float32)
+    saida = np.empty_like(a)
+    saida[:] = FUNDO
+    x0, y0, x1, y1 = 420, 266, 1500, 810
+    saida[y0:y1, x0:x1] = a[y0:y1, x0:x1]
+    # sombra do painel (borda direita e inferior) em tom escuro
+    saida[y0:y1, 1496:x1] = BORDA
+    saida[806:y1, x0:x1] = BORDA
+
+    def recolorir(caixa, canal, nova, g0=0):
+        xa, ya, xb, yb = caixa
+        reg = a[ya:yb, xa:xb]
+        g = reg[..., canal] if canal is not None else reg.mean(axis=2)
+        alfa = np.clip((255 - g) / float(255 - g0), 0, 1)[..., None]
+        saida[ya:yb, xa:xb] = 255 - alfa * (255 - np.array(nova, np.float32))
+
+    recolorir((480, 335, 1440, 430), None, T_TITULO, 51)
+    recolorir((625, 525, 672, 572), None, T_TITULO, 51)      # quadradinho
+    recolorir((680, 525, 1060, 572), 1, T_ROTULO)        # "Começar apresentação"
+    recolorir((640, 655, 1290, 705), None, T_SUB1, 102)
+    recolorir((640, 718, 1290, 765), None, T_SUB2, 153)
+    return Image.fromarray(np.clip(saida, 0, 255).astype(np.uint8))
+
+
+T_TITULO = (38, 24, 44)
+T_ROTULO = (138, 21, 56)
+T_SUB1 = (96, 82, 106)
+T_SUB2 = (128, 116, 138)
+
+
 def cursor():
     forma = [(0, 0), (0, 34), (8, 27), (14, 40), (20, 37), (14, 25), (25, 25)]
     k = 1.65 * SS
@@ -108,7 +140,7 @@ def cursor():
 
 def main(saida):
     pontos, tempos, original = trajetoria()
-    base = fundo(original)
+    base = fundo_painel(original)
     seta, margem = cursor()
     quadros = []
     for x, y in pontos:
